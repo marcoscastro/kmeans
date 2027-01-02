@@ -10,6 +10,17 @@
 
 using namespace std;
 
+static inline double squaredDistance(const double* a, const double* b, int n)
+{
+	double sum = 0.0;
+	for(int i = 0; i < n; i++)
+	{
+		double diff = a[i] - b[i];
+		sum += diff * diff;
+	}
+	return sum;
+}
+
 class Point
 {
 private:
@@ -19,19 +30,13 @@ private:
 	string name;
 
 public:
-	Point(int id_point, vector<double>& values, string name = "")
+	Point(int id_point, const vector<double>& values, const string& name = "")
+		: id_point(id_point), id_cluster(-1), values(values),
+		  total_values(values.size()), name(name)
 	{
-		this->id_point = id_point;
-		total_values = values.size();
-
-		for(int i = 0; i < total_values; i++)
-			this->values.push_back(values[i]);
-
-		this->name = name;
-		id_cluster = -1;
 	}
 
-	int getID()
+	int getID() const
 	{
 		return id_point;
 	}
@@ -41,17 +46,17 @@ public:
 		this->id_cluster = id_cluster;
 	}
 
-	int getCluster()
+	int getCluster() const
 	{
 		return id_cluster;
 	}
 
-	double getValue(int index)
+	double getValue(int index) const
 	{
 		return values[index];
 	}
 
-	int getTotalValues()
+	int getTotalValues() const
 	{
 		return total_values;
 	}
@@ -61,7 +66,12 @@ public:
 		values.push_back(value);
 	}
 
-	string getName()
+	const double* getValuesData() const
+	{
+		return values.empty() ? NULL : &values[0];
+	}
+
+	const string& getName() const
 	{
 		return name;
 	}
@@ -75,19 +85,21 @@ private:
 	vector<Point> points;
 
 public:
-	Cluster(int id_cluster, Point point)
+	Cluster(int id_cluster, const Point& point)
 	{
 		this->id_cluster = id_cluster;
 
 		int total_values = point.getTotalValues();
+		central_values.resize(total_values);
 
+		const double* pvals = point.getValuesData();
 		for(int i = 0; i < total_values; i++)
-			central_values.push_back(point.getValue(i));
+			central_values[i] = pvals[i];
 
 		points.push_back(point);
 	}
 
-	void addPoint(Point point)
+	void addPoint(const Point& point)
 	{
 		points.push_back(point);
 	}
@@ -107,9 +119,19 @@ public:
 		return false;
 	}
 
-	double getCentralValue(int index)
+	double getCentralValue(int index) const
 	{
 		return central_values[index];
+	}
+
+	const double* getCentralValuesData() const
+	{
+		return central_values.empty() ? NULL : &central_values[0];
+	}
+
+	double* getCentralValuesData()
+	{
+		return central_values.empty() ? NULL : &central_values[0];
 	}
 
 	void setCentralValue(int index, double value)
@@ -117,17 +139,17 @@ public:
 		central_values[index] = value;
 	}
 
-	Point getPoint(int index)
+	const Point& getPoint(int index) const
 	{
 		return points[index];
 	}
 
-	int getTotalPoints()
+	int getTotalPoints() const
 	{
 		return points.size();
 	}
 
-	int getID()
+	int getID() const
 	{
 		return id_cluster;
 	}
@@ -140,36 +162,20 @@ private:
 	int total_values, total_points, max_iterations;
 	vector<Cluster> clusters;
 
-	// return ID of nearest center (uses euclidean distance)
-	int getIDNearestCenter(Point point)
+	// return ID of nearest center (uses squared euclidean distance)
+	int getIDNearestCenter(const Point& point) const
 	{
-		double sum = 0.0, min_dist;
+		const double* pvals = point.getValuesData();
+		double min_dist_sq = squaredDistance(clusters[0].getCentralValuesData(), pvals, total_values);
 		int id_cluster_center = 0;
-
-		for(int i = 0; i < total_values; i++)
-		{
-			sum += pow(clusters[0].getCentralValue(i) -
-					   point.getValue(i), 2.0);
-		}
-
-		min_dist = sqrt(sum);
 
 		for(int i = 1; i < K; i++)
 		{
-			double dist;
-			sum = 0.0;
+			double dist_sq = squaredDistance(clusters[i].getCentralValuesData(), pvals, total_values);
 
-			for(int j = 0; j < total_values; j++)
+			if(dist_sq < min_dist_sq)
 			{
-				sum += pow(clusters[i].getCentralValue(j) -
-						   point.getValue(j), 2.0);
-			}
-
-			dist = sqrt(sum);
-
-			if(dist < min_dist)
-			{
-				min_dist = dist;
+				min_dist_sq = dist_sq;
 				id_cluster_center = i;
 			}
 		}
@@ -238,17 +244,22 @@ public:
 			// recalculating the center of each cluster
 			for(int i = 0; i < K; i++)
 			{
-				for(int j = 0; j < total_values; j++)
-				{
-					int total_points_cluster = clusters[i].getTotalPoints();
-					double sum = 0.0;
+				int total_points_cluster = clusters[i].getTotalPoints();
 
-					if(total_points_cluster > 0)
+				if(total_points_cluster > 0 && total_values > 0)
+				{
+					double* center = clusters[i].getCentralValuesData();
+					fill(center, center + total_values, 0.0);
+
+					for(int p = 0; p < total_points_cluster; p++)
 					{
-						for(int p = 0; p < total_points_cluster; p++)
-							sum += clusters[i].getPoint(p).getValue(j);
-						clusters[i].setCentralValue(j, sum / total_points_cluster);
+						const double* pvals = clusters[i].getPoint(p).getValuesData();
+						for(int j = 0; j < total_values; j++)
+							center[j] += pvals[j];
 					}
+
+					for(int j = 0; j < total_values; j++)
+						center[j] /= total_points_cluster;
 				}
 			}
 
@@ -269,11 +280,12 @@ public:
 			cout << "Cluster " << clusters[i].getID() + 1 << endl;
 			for(int j = 0; j < total_points_cluster; j++)
 			{
-				cout << "Point " << clusters[i].getPoint(j).getID() + 1 << ": ";
+				const Point& pt = clusters[i].getPoint(j);
+				cout << "Point " << pt.getID() + 1 << ": ";
 				for(int p = 0; p < total_values; p++)
-					cout << clusters[i].getPoint(j).getValue(p) << " ";
+					cout << pt.getValue(p) << " ";
 
-				string point_name = clusters[i].getPoint(j).getName();
+				const string& point_name = pt.getName();
 
 				if(point_name != "")
 					cout << "- " << point_name;
